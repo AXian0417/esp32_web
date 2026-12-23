@@ -1,0 +1,182 @@
+menu "Web Config"
+
+    config WEB_PORT
+        int "HTTP port"
+        range 1 65535
+        default 80
+
+    config WEB_EXTRA_HANDLERS
+        int "Routes added after web_init()"
+        range 0 64
+        default 4
+        help
+            web_init() makes room for every route added before it (the modules', login and the
+            shell's), so those always fit. This is the room for routes web_add_routes() hands
+            over once the server runs; beyond it web_add_routes() fails with
+            ESP_ERR_HTTPD_HANDLERS_FULL. Each reserved slot takes 12 bytes of RAM (a handler
+            pointer and a login gate).
+
+    config WEB_MAX_SOCKETS
+        int "Maximum open connections"
+        range 1 16
+        default 7
+        help
+            Sockets this server may hold; when full the oldest connection is dropped, and a
+            request on it is lost or delayed. A browser opens up to 6 connections to a page, and
+            a phone's captive-portal checks open more (an iPhone held 7 at once while showing
+            the shell); fewer than that loads pages slowly or incompletely. The build fails
+            unless it is at most LWIP_MAX_SOCKETS - 3 (httpd's own rule). Other servers in the
+            firmware share the same lwIP sockets: the app keeps the total within
+            LWIP_MAX_SOCKETS, raising it when needed.
+
+    config WEB_STACK
+        int "Server task stack size (bytes)"
+        range 4096 16384
+        default 6144
+
+    config WEB_PASSWORD
+        string "Initial login password"
+        default ""
+        help
+            Password for WEB_AUTH routes until web_set_password() saves another one: 8-64
+            printable characters. Empty: nobody can log in, so WEB_AUTH routes are reachable only
+            from requests the web_set_trusted() check accepts (the build warns).
+
+    config WEB_MAX_SESSIONS
+        int "Maximum logged-in browsers"
+        range 1 16
+        default 4
+        help
+            When full, a new login replaces the session unused for the longest time. Sessions
+            live in RAM: a reboot logs everyone out.
+
+    config WEB_SESSION_IDLE_MIN
+        int "Log out after this many idle minutes"
+        range 1 1440
+        default 30
+
+    config WEB_PASSWORD_ITER
+        int "PBKDF2 iterations for the saved password"
+        range 1000 10000
+        default 2048
+        help
+            Higher makes guessing from a copy of the flash slower, and every login slower too.
+            Changing it invalidates no password: each saved one keeps its own count.
+
+            The hash is computed in the server's only task, so no other request is answered
+            meanwhile: about 0.1 ms per iteration on an ESP32-S3 (2048: 0.2 s per login, twice
+            that for a password change). To protect the flash copy, use flash and NVS encryption.
+
+    config WEB_LOGIN_MAX_FAIL
+        int "Failed logins before login is locked"
+        range 1 100
+        default 5
+
+    config WEB_LOGIN_LOCK_S
+        int "Login lock time (seconds)"
+        range 1 3600
+        default 30
+        help
+            Counted for all clients together, since a guesser can change address. Trusted
+            requests are not affected.
+
+    config WEB_BODY_TIMEOUT_S
+        int "Time limit for a request body (seconds)"
+        range 1 60
+        default 10
+        help
+            The server answers one request at a time, so a client that sends its body slowly holds
+            every other request. A body this library reads (login, password change), or one it
+            drops because the answer does not need it (refused requests, and what a WEB_AUTH
+            route's handler leaves unread), must arrive within this time, or the connection is
+            closed. A request can still hold the server for this time plus the server's receive
+            timeout (5 s). Bodies a module's handler reads itself are up to that module.
+
+    config WEB_SHELL
+        bool "Web shell (pages built from the modules' JSON APIs)"
+        default n
+        help
+            Serves the shell at "/", the module list at /api/modules and password changes at
+            /api/web/password; modules appear once the app calls web_add_module(). Needs
+            espressif/cjson, added by idf_component.yml: after turning this on by editing sdkconfig
+            by hand, the next build stops at configure time with "build again", and the build after
+            it succeeds. Turn off the modules' own fallback pages.
+
+    if WEB_SHELL
+
+        config WEB_APP_TITLE
+            string "Product name"
+            default "ESP32"
+
+        config WEB_APP_HOME
+            string "Landing module id"
+            default ""
+            help
+                Module shown when the shell is opened without a page in the address (for example
+                by a captive-portal window, which then lands on the setup page). Empty, or an id
+                that was never added: the overview when there are several modules, else the only
+                one. The product name in the header still leads to the overview.
+
+        config WEB_APP_ORDER
+            string "Module order"
+            default ""
+            help
+                Comma-separated ids, e.g. "wifi,iap". Modules not listed follow in the order
+                they were added.
+
+        choice
+            prompt "Colors"
+            default WEB_COLORS_SKY
+            help
+                Colour half of the skin (served in /theme.css with the style): the colour tokens
+                in :root, light and dark.
+
+            config WEB_COLORS_SKY
+                bool "sky"
+            config WEB_COLORS_EMERALD
+                bool "emerald"
+            config WEB_COLORS_CUSTOM
+                bool "Custom file"
+        endchoice
+
+        config WEB_COLORS_PATH
+            string "Custom colors file"
+            depends on WEB_COLORS_CUSTOM
+            default ""
+            help
+                A .css file kept in the project, relative to the project directory (or
+                absolute). Start from esp32_web/web/skins/colors/sky.css.
+
+        choice
+            prompt "Style"
+            default WEB_STYLE_TERMINAL
+            help
+                Style half of the skin: fonts, letter case, borders, shadows, sizes and spacing.
+                A style file holds no colour values; it uses the colour tokens. The build fails,
+                listing them, when the two halves together lack a token the pages use.
+
+            config WEB_STYLE_TERMINAL
+                bool "terminal (monospace, upper case, dashed lines)"
+            config WEB_STYLE_SOFT
+                bool "soft (sans-serif, shadowed cards, round corners)"
+            config WEB_STYLE_BRUTAL
+                bool "brutal (thick frames, hard offset shadows, square corners)"
+            config WEB_STYLE_EDITORIAL
+                bool "editorial (serif headings, thin rules, wide spacing)"
+            config WEB_STYLE_PILL
+                bool "pill (capsule controls, large spacing, deep shadows)"
+            config WEB_STYLE_CUSTOM
+                bool "Custom file"
+        endchoice
+
+        config WEB_STYLE_PATH
+            string "Custom style file"
+            depends on WEB_STYLE_CUSTOM
+            default ""
+            help
+                A .css file kept in the project, relative to the project directory (or
+                absolute). Start from esp32_web/web/skins/styles/terminal.css.
+
+    endif
+
+endmenu

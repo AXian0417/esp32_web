@@ -1,0 +1,7 @@
+# Build output and generated files: the parent project's ignore rules do not come with a separate repository.
+*.nosync/
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock

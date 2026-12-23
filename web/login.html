@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Log in</title>
+<style>
+/*theme*/
+:root {
+    --primary: #0ea5e9;
+    --primary-hover: #0284c7;
+    --on-primary: #fff;
+    --focus-ring: rgba(14, 165, 233, 0.1);
+    --bg-color: #f1f5f9;
+    --card-bg: #fff;
+    --text-main: #334155;
+    --text-sub: #64748b;
+    --border: #cbd5e1;
+    --radius: 2px;
+    --success: #10b981;
+    --danger: #ef4444;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-heading: var(--font-mono);
+    --font-label: var(--font-mono);
+    --label-case: uppercase;
+    --label-spacing: 0.5px;
+    --card-border: 1px solid var(--border);
+    --card-shadow: none;
+    --header-rule: 2px solid var(--primary);
+    --control-border: 1px solid var(--border);
+    --button-padding: 1rem;
+    --button-border: none;
+    --button-shadow: none;
+    --gap: 1rem;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg-color: #0f172a;
+        --card-bg: #1e293b;
+        --text-main: #e2e8f0;
+        --text-sub: #94a3b8;
+        --border: #334155;
+    }
+}
+/*/theme*/
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font-sans); background: var(--bg-color); color: var(--text-main); line-height: 1.5; padding: 2rem 1rem; }
+.container { max-width: 480px; margin: 0 auto; }
+header { margin-bottom: 1.5rem; border-bottom: var(--header-rule); padding-bottom: 1rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+h1 { font-family: var(--font-heading); font-size: 1.4rem; font-weight: 700; text-transform: var(--label-case); letter-spacing: var(--label-spacing); }
+.card { background: var(--card-bg); border: var(--card-border); border-radius: var(--radius); box-shadow: var(--card-shadow); padding: 1.5rem; margin-bottom: var(--gap); }
+label { display: block; font-family: var(--font-label); font-size: 0.8rem; font-weight: 600; text-transform: var(--label-case); color: var(--text-sub); margin-bottom: 1.2rem; }
+input, select { display: block; width: 100%; margin-top: 0.4rem; padding: 0.6rem 0.8rem; border-radius: var(--radius); border: var(--control-border); background: var(--bg-color); color: var(--text-main); font-family: var(--font-sans); font-size: 1rem; font-weight: 400; text-transform: none; }
+input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px var(--focus-ring); }
+.btn-save { display: block; width: 100%; padding: var(--button-padding); margin-top: 2rem; border: var(--button-border); border-radius: var(--radius); box-shadow: var(--button-shadow); background: var(--primary); color: var(--on-primary); font-family: var(--font-label); font-size: 1rem; font-weight: 700; text-transform: var(--label-case); letter-spacing: calc(var(--label-spacing) * 2); text-align: center; text-decoration: none; cursor: pointer; }
+.btn-save:hover { background: var(--primary-hover); transform: translateY(-1px); }
+p { margin-bottom: 0.8rem; }
+.err { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+<h1>Log in</h1>
+</header>
+<form method="post" action="/login">
+<div class="card">
+<!--msg-->
+<input type="hidden" name="next" value="<!--next-->">
+<label>Password<input type="password" name="password" autocomplete="current-password" autofocus required></label>
+</div>
+<button type="submit" class="btn-save">Log in</button>
+</form>
+</div>
+</body>
+</html>

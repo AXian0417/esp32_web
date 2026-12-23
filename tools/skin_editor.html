@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skin editor</title>
+<style>
+/* The editor's own look stays fixed so it never depends on the skin being edited. */
+* { box-sizing: border-box; }
+body { margin: 0; display: flex; height: 100vh; font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1f2937; background: #e5e7eb; }
+aside { width: 400px; flex: none; overflow-y: auto; background: #fff; border-right: 1px solid #d1d5db; padding: 12px 14px 40px; }
+main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+h1 { font-size: 15px; margin: 0 0 10px; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #6b7280; margin: 20px 0 4px; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
+.bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.bar label { color: #6b7280; }
+select, input[type=text] { font: inherit; padding: 3px 5px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; color: inherit; }
+button { font: inherit; padding: 4px 10px; border: 1px solid #9ca3af; border-radius: 4px; background: #f9fafb; cursor: pointer; }
+button:disabled { opacity: 0.4; cursor: default; }
+button.on { background: #1f2937; color: #fff; border-color: #1f2937; }
+.item { padding: 8px 0; border-bottom: 1px solid #f1f2f4; }
+.item .head { display: flex; align-items: center; gap: 6px; }
+.item .label { font-weight: 600; }
+.item.inherited .label { color: #9ca3af; font-weight: 400; }
+.item .dot { color: #2563eb; font-size: 10px; }
+.item .reset { margin-left: auto; padding: 0 6px; font-size: 11px; }
+.item .help { color: #6b7280; font-size: 12px; margin: 2px 0 5px; }
+.item .ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.item .ctl input[type=range] { flex: 1; min-width: 90px; }
+.item .ctl .num { width: 64px; text-align: right; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #374151; }
+.item .ctl .tag { color: #6b7280; font-size: 12px; }
+.item input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid #d1d5db; background: none; }
+.item .raw { display: none; margin-top: 5px; }
+.item .raw input { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+body.advanced .item .raw { display: block; }
+body:not(.advanced) .item.only-advanced { display: none; }
+.item .warn { color: #b91c1c; font-size: 12px; margin-top: 4px; }
+.hint { color: #6b7280; font-size: 12px; margin: 4px 0; }
+.top { display: flex; gap: 6px; align-items: center; padding: 8px 12px; background: #f9fafb; border-bottom: 1px solid #d1d5db; flex-wrap: wrap; }
+.gap { width: 12px; }
+.stage { flex: 1; overflow: auto; display: flex; justify-content: center; }
+iframe { border: 0; background: #fff; width: 100%; height: 100%; }
+iframe.phone { width: 390px; border-left: 1px solid #d1d5db; border-right: 1px solid #d1d5db; }
+</style>
+</head>
+<body>
+<aside>
+<h1>Skin editor</h1>
+<div class="bar"><label>Colors</label><select id="colors"></select><label>Style</label><select id="style"></select></div>
+<p class="hint">Start from a preset, then adjust. A blue dot marks what you changed; Reset puts it back to the preset. Nothing is written to the device or the project until you download.</p>
+<label class="hint"><input type="checkbox" id="advanced"> Show CSS values (for people who know CSS)</label>
+<h2>Colors <span id="mode-note"></span></h2>
+<div id="color-rows"></div>
+<h2>Style</h2>
+<div id="style-rows"></div>
+<h2>Download</h2>
+<div class="bar"><input type="text" id="colors-name" value="colors.css"><button id="save-colors">Download colors</button></div>
+<div class="bar"><input type="text" id="style-name" value="style.css"><button id="save-style">Download style</button></div>
+<p class="hint">Put both files in the project, then in menuconfig (Web Config &gt; Web shell) set Colors and Style to "Custom file" with their paths.</p>
+</aside>
+<main>
+<div class="top">
+<button id="undo" title="Cmd+Z">Undo</button><button id="redo" title="Shift+Cmd+Z">Redo</button>
+<span class="gap"></span>
+<button id="light" class="on">Light</button><button id="dark">Dark</button>
+<span class="gap"></span>
+<button id="desktop" class="on">Desktop</button><button id="phone">Phone</button>
+<span class="gap"></span>
+<button id="page-shell" class="on">Shell</button><button id="page-login">Login page</button>
+</div>
+<div class="stage"><iframe id="preview" src="/"></iframe></div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const COLOUR = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|\b(?:rgba?|hsla?)\(/;
+
+/* What each token does, in words; kind picks the control. */
+const COLOR_INFO = {
+    '--primary': ['Main color', 'Buttons, links, the line under the title, the selected menu item.'],
+    '--primary-hover': ['Main color, pointed at', 'Buttons and links under the mouse pointer.'],
+    '--on-primary': ['Text on main color', 'Text on filled buttons.'],
+    '--focus-ring': ['Focus glow', 'Glow around the field being typed in. Keep it faint.'],
+    '--bg-color': ['Page background', 'Behind the cards, and inside input fields.'],
+    '--card-bg': ['Card background', 'Inside each section card.'],
+    '--text-main': ['Text', 'Main text and values.'],
+    '--text-sub': ['Secondary text', 'Field names, hints, table headings.'],
+    '--border': ['Lines', 'Field frames, dividers, card frames.'],
+    '--disabled-bg': ['Disabled field', 'Background of fields that cannot be changed.'],
+    '--success': ['Success', 'Confirmation messages.'],
+    '--success-soft': ['Success, faint', 'Faint success backgrounds on module pages.'],
+    '--warning': ['Warning', 'Warnings on module pages.'],
+    '--danger': ['Error', 'Error messages and invalid fields.'],
+    '--muted-soft': ['Neutral, faint', 'Faint neutral backgrounds on module pages.'],
+    '--shadow-color': ['Shadow color', 'Color and darkness of every shadow. Keep it faint.'],
+};
+const STYLE_INFO = {
+    '--font-heading': ['font', 'Heading font', 'Page and card titles.'],
+    '--font-label': ['font', 'Label font', 'Field names, menu, buttons, table headings.'],
+    '--font-value': ['font', 'Value font', 'Typed text, status values, tables.'],
+    '--label-case': ['case', 'Letter case', 'Of titles, field names, menu and buttons.'],
+    '--label-spacing': ['length', 'Letter spacing', 'Extra space between letters of titles and field names.', 'px', 0, 4, 0.25],
+    '--radius': ['length', 'Corner rounding', 'Cards, fields, buttons, switches. Large values make capsules.', 'px', 0, 40, 1],
+    '--gap': ['length', 'Spacing', 'Space between cards.', 'rem', 0.25, 3, 0.05],
+    '--control-height': ['length', 'Field height', 'Input fields and drop-downs.', 'px', 32, 64, 1],
+    '--button-padding': ['length', 'Button size', 'Space inside the main buttons.', 'rem', 0.4, 2, 0.05],
+    '--card-border': ['border', 'Card frame', 'Line around each card.'],
+    '--card-shadow': ['shadow', 'Card shadow', 'Shadow under each card.'],
+    '--divider': ['border', 'Dividers', 'Lines under card titles and between table rows.'],
+    '--header-rule': ['border', 'Title underline', 'Line under the page title.'],
+    '--control-border': ['border', 'Field frame', 'Line around input fields and drop-downs.'],
+    '--button-border': ['border', 'Button frame', 'Line around the main buttons.'],
+    '--button-shadow': ['shadow', 'Button shadow', 'Shadow under buttons.'],
+    '--shadow': ['shadow', 'Message shadow', 'Shadow under pop-up messages.'],
+    '--font-mono': ['raw', 'Monospace fonts', 'The font list "monospace" stands for.'],
+    '--font-sans': ['raw', 'Sans-serif fonts', 'The font list "sans-serif" stands for.'],
+};
+const FONTS = [['var(--font-mono)', 'Monospace (typewriter)'], ['var(--font-sans)', 'Sans-serif (plain)'],
+               ['"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif', 'Serif (book)']];
+const CASES = [['uppercase', 'UPPER CASE'], ['none', 'As written'], ['capitalize', 'Title Case'], ['lowercase', 'lower case']];
+const LINE_STYLES = [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['double', 'Double']];
+const LINE_COLORS = [['var(--border)', 'Lines color'], ['var(--text-main)', 'Text color'], ['var(--text-sub)', 'Secondary text color'], ['var(--primary)', 'Main color']];
+/* Shadow looks; s scales every size. Covers what the built-in styles use, so they read back as a look. */
+const px = n => +(n).toFixed(2) + 'px';
+const SHADOWS = [
+    ['none', 'None', () => 'none'],
+    ['thin', 'Thin', s => `0 ${px(s)} ${px(2 * s)} var(--shadow-color)`],
+    ['soft', 'Soft', s => `0 ${px(s)} ${px(3 * s)} var(--shadow-color), 0 ${px(6 * s)} ${px(16 * s)} var(--shadow-color)`],
+    ['cushion', 'Cushion', s => `0 ${px(2 * s)} ${px(6 * s)} var(--shadow-color), 0 ${px(14 * s)} ${px(32 * s)} ${px(-10 * s)} var(--shadow-color)`],
+    ['lifted', 'Lifted', s => `0 ${px(10 * s)} ${px(15 * s)} ${px(-3 * s)} var(--shadow-color)`],
+    ['floating', 'Floating', s => `0 ${px(10 * s)} ${px(25 * s)} ${px(-5 * s)} var(--shadow-color)`],
+    ['deep', 'Deep', s => `0 ${px(20 * s)} ${px(40 * s)} ${px(-10 * s)} var(--shadow-color)`],
+    ['hard', 'Hard, text color', s => `${px(6 * s)} ${px(6 * s)} 0 var(--text-main)`],
+    ['hard-main', 'Hard, main color', s => `${px(6 * s)} ${px(6 * s)} 0 var(--primary)`],
+    ['glow', 'Glow, main color', s => `0 ${px(8 * s)} ${px(20 * s)} ${px(-6 * s)} var(--primary)`],
+];
+
+let presets, colourKeys, styleKeys;
+let colors = { light: {}, dark: {} };
+let style = {};
+let base = { colors: { light: {}, dark: {} }, style: {} };
+let mode = 'light';
+
+/* ---- skin files ---- */
+
+function grab(text) {
+    const out = {};
+    for (const m of text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+        out[m[1]] = m[2].trim().replace(/\s+/g, ' ');
+    }
+    return out;
+}
+
+function parse(text) {
+    const dark = text.match(/@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{([\s\S]*)\}\s*$/);
+    return { light: grab(dark ? text.slice(0, dark.index) : text), dark: dark ? grab(dark[1]) : {} };
+}
+
+function block(vars, indent) {
+    return Object.entries(vars).map(([k, v]) => `${indent}${k}: ${v};`).join('\n');
+}
+
+function colorsText() {
+    let t = `:root {\n${block(colors.light, '    ')}\n}\n`;
+    if (Object.keys(colors.dark).length) {
+        t += `\n@media (prefers-color-scheme: dark) {\n    :root {\n${block(colors.dark, '        ')}\n    }\n}\n`;
+    }
+    return t;
+}
+
+function styleText() {
+    return `:root {\n${block(style, '    ')}\n}\n`;
+}
+
+/* Every token of the built-in defaults is always present, so a download is complete. */
+function loadColors(text) {
+    const p = parse(text);
+    colors = { light: Object.assign({}, parse(presets.colors.sky).light, p.light), dark: p.dark };
+    base.colors = JSON.parse(JSON.stringify(colors));
+}
+
+function loadStyle(text) {
+    style = Object.assign({}, parse(presets.styles.terminal).light, parse(text).light);
+    base.style = Object.assign({}, style);
+}
+
+/* The preview forces the chosen mode: one plain :root after the page's own theme wins over it. */
+function apply() {
+    const vars = Object.assign({}, colors.light, mode === 'dark' ? colors.dark : {}, style);
+    const doc = $('preview').contentDocument;
+    if (!doc || !doc.head) {
+        return;
+    }
+    let el = doc.getElementById('skin-editor');
+    if (!el) {
+        el = doc.createElement('style');
+        el.id = 'skin-editor';
+        doc.head.append(el);
+    }
+    el.textContent = `:root {\n${block(vars, '    ')}\n}`;
+}
+
+/* ---- undo ---- */
+
+const undoStack = [];
+const redoStack = [];
+let open = false;   // an interaction under way has already saved its starting point
+
+function snapshot() {
+    return JSON.stringify({ colors, style, base });
+}
+
+function restore(s) {
+    ({ colors, style, base } = JSON.parse(s));
+}
+
+function begin() {
+    if (!open) {
+        undoStack.push(snapshot());
+        redoStack.length = 0;
+        open = true;
+        historyButtons();
+    }
+}
+
+function end() {
+    open = false;
+}
+
+function step(from, to) {
+    if (from.length) {
+        to.push(snapshot());
+        restore(from.pop());
+        open = false;
+        render();
+    }
+}
+
+function historyButtons() {
+    $('undo').disabled = !undoStack.length;
+    $('redo').disabled = !redoStack.length;
+}
+
+/* ---- value helpers ---- */
+
+function toPicker(v) {
+    let m = v.match(/^#([0-9a-f]{3})$/i);
+    if (m) {
+        return { hex: '#' + [...m[1]].map(c => c + c).join(''), a: 1 };
+    }
+    if (/^#[0-9a-f]{6}$/i.test(v)) {
+        return { hex: v.toLowerCase(), a: 1 };
+    }
+    m = v.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i);
+    if (m) {
+        return { hex: '#' + m.slice(1, 4).map(n => (+n).toString(16).padStart(2, '0')).join(''), a: m[4] === undefined ? 1 : +m[4] };
+    }
+    return null;
+}
+
+function fromPicker(hex, a) {
+    if (a >= 1) {
+        return hex;
+    }
+    return `rgba(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')}, ${+a.toFixed(2)})`;
+}
+
+function parseBorder(v) {
+    if (v === 'none' || v === '0') {
+        return { w: 0, style: 'solid', color: 'var(--border)' };
+    }
+    const m = v.match(/^([\d.]+)px (solid|dashed|dotted|double) (var\(--[\w-]+\))$/);
+    return m && LINE_COLORS.some(c => c[0] === m[3]) ? { w: +m[1], style: m[2], color: m[3] } : null;
+}
+
+function parseShadow(v) {
+    for (const [id, , make] of SHADOWS) {
+        if (id === 'none') {
+            if (v === 'none') {
+                return { id, s: 1 };
+            }
+            continue;
+        }
+        const first = make(1).match(/-?[\d.]+px/g).map(parseFloat).find(n => n);
+        const got = (v.match(/-?[\d.]+px/g) || []).map(parseFloat).find(n => n);
+        const s = got && first ? got / first : 0;
+        if (s > 0 && make(s) === v) {
+            return { id, s };
+        }
+    }
+    return null;
+}
+
+function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    Object.assign(e, attrs || {});
+    e.append(...kids.filter(k => k != null));
+    return e;
+}
+
+function select(options, value) {
+    const s = el('select', {}, ...options.map(([v, t]) => el('option', { value: v, textContent: t })));
+    if (!options.some(o => o[0] === value)) {
+        s.prepend(el('option', { value: '', textContent: 'Custom (see CSS values)', disabled: true }));
+        s.value = '';
+    } else {
+        s.value = value;
+    }
+    return s;
+}
+
+function slider(min, max, stepSize, value) {
+    return el('input', { type: 'range', min, max, step: stepSize, value });
+}
+
+/* ---- rows ---- */
+
+/*
+ * One editable item. get/set read and write the value; base() is the preset's. Controls call
+ * change(v, done): every call updates the preview, the first of an interaction saves an undo step,
+ * done closes the interaction (a slider sends done when released).
+ */
+function item(label, help, opts) {
+    const row = el('div', { className: 'item' + (opts.advancedOnly ? ' only-advanced' : '') });
+    const dot = el('span', { className: 'dot', textContent: '●', title: 'Changed' });
+    const reset = el('button', { className: 'reset', textContent: 'Reset', title: 'Back to the preset' });
+    const ctl = el('div', { className: 'ctl' });
+    const raw = el('input', { type: 'text', spellcheck: false });
+    const warn = el('div', { className: 'warn' });
+    const change = (v, done) => {
+        begin();
+        opts.set(v);
+        apply();
+        refresh(false);
+        if (done) {
+            end();
+        }
+    };
+    const refresh = rebuild => {
+        const v = opts.get();
+        const changed = v !== opts.base();
+        dot.hidden = !changed;
+        reset.hidden = !changed;
+        if (document.activeElement !== raw) {
+            raw.value = v;
+        }
+        warn.textContent = opts.noColour && COLOUR.test(v) ? 'Colors belong in the colors file: pick a line color here instead.' : '';
+        if (rebuild) {
+            ctl.replaceChildren(...opts.controls(v, change));
+        }
+    };
+    reset.addEventListener('click', () => {
+        change(opts.base(), true);
+        refresh(true);
+    });
+    raw.addEventListener('change', () => {
+        change(raw.value.trim().replace(/\s+/g, ' '), true);
+        refresh(true);
+    });
+    row.append(el('div', { className: 'head' }, el('span', { className: 'label', textContent: label }), dot, reset),
+               el('div', { className: 'help', textContent: help }), ctl,
+               el('div', { className: 'raw' }, el('span', { className: 'hint', textContent: opts.key }), raw), warn);
+    if (opts.inherited) {
+        row.classList.add('inherited');
+    }
+    refresh(true);
+    return row;
+}
+
+function colourControls(v, change) {
+    const p = toPicker(v);
+    if (!p) {
+        return [el('span', { className: 'tag', textContent: 'Custom value (see CSS values)' })];
+    }
+    const picker = el('input', { type: 'color', value: p.hex });
+    const alpha = slider(0, 1, 0.01, p.a);
+    const num = el('span', { className: 'num', textContent: Math.round(p.a * 100) + '%' });
+    const send = done => {
+        num.textContent = Math.round(alpha.value * 100) + '%';
+        change(fromPicker(picker.value, +alpha.value), done);
+    };
+    picker.addEventListener('input', () => send(false));
+    picker.addEventListener('change', () => send(true));
+    alpha.addEventListener('input', () => send(false));
+    alpha.addEventListener('change', () => send(true));
+    return [picker, el('span', { className: 'tag', textContent: 'opacity' }), alpha, num];
+}
+
+function lengthControls(info) {
+    const [, , , unit, min, max, stepSize] = info;
+    return (v, change) => {
+        const m = v.match(/^(-?[\d.]+)(px|rem|em)?$/);
+        if (!m) {
+            return [el('span', { className: 'tag', textContent: 'Custom value (see CSS values)' })];
+        }
+        const u = m[2] || unit;
+        const r = slider(min, max, stepSize, +m[1]);
+        const num = el('span', { className: 'num', textContent: m[1] + u });
+        const send = done => {
+            num.textContent = r.value + u;
+            change(+r.value === 0 ? '0' : r.value + u, done);
+        };
+        r.addEventListener('input', () => send(false));
+        r.addEventListener('change', () => send(true));
+        return [r, num];
+    };
+}
+
+function borderControls(v, change) {
+    const b = parseBorder(v);
+    if (!b) {
+        return [el('span', { className: 'tag', textContent: 'Custom value (see CSS values)' })];
+    }
+    const w = slider(0, 8, 1, b.w);
+    const num = el('span', { className: 'num', textContent: b.w ? b.w + 'px' : 'none' });
+    const st = select(LINE_STYLES, b.style);
+    const co = select(LINE_COLORS, b.color);
+    const value = () => (+w.value ? `${w.value}px ${st.value} ${co.value}` : 'none');
+    const send = done => {
+        num.textContent = +w.value ? w.value + 'px' : 'none';
+        st.disabled = co.disabled = !+w.value;
+        change(value(), done);
+    };
+    st.disabled = co.disabled = !b.w;
+    w.addEventListener('input', () => send(false));
+    w.addEventListener('change', () => send(true));
+    st.addEventListener('change', () => send(true));
+    co.addEventListener('change', () => send(true));
+    return [el('span', { className: 'tag', textContent: 'thickness' }), w, num, st, co];
+}
+
+function shadowControls(v, change) {
+    const sh = parseShadow(v);
+    const look = select(SHADOWS.map(([id, name]) => [id, name]), sh ? sh.id : null);
+    const size = slider(0.25, 3, 0.05, sh ? sh.s : 1);
+    const num = el('span', { className: 'num', textContent: '×' + (+size.value).toFixed(2) });
+    const send = done => {
+        num.textContent = '×' + (+size.value).toFixed(2);
+        size.disabled = look.value === 'none';
+        const make = SHADOWS.find(x => x[0] === look.value);
+        if (make) {
+            change(make[2](+size.value), done);
+        }
+    };
+    size.disabled = !sh || sh.id === 'none';
+    look.addEventListener('change', () => send(true));
+    size.addEventListener('input', () => send(false));
+    size.addEventListener('change', () => send(true));
+    return [look, el('span', { className: 'tag', textContent: 'size' }), size, num];
+}
+
+function pickControls(options) {
+    return (v, change) => {
+        const s = select(options, v);
+        s.addEventListener('change', () => change(s.value, true));
+        return [s];
+    };
+}
+
+function colourRow(key) {
+    const [label, help] = COLOR_INFO[key] || [key, ''];
+    const dark = mode === 'dark';
+    const inherited = dark && !(key in colors.dark);
+    const effective = (c) => (dark && key in c.dark ? c.dark[key] : c.light[key]);
+    return item(label, inherited ? help + ' In dark mode this follows light until you change it.' : help, {
+        key,
+        inherited,
+        get: () => effective(colors) || '',
+        base: () => effective(base.colors) || '',
+        set: v => {
+            /* Back to the preset's light value in dark mode: follow light again instead of copying it. */
+            if (dark && v === base.colors.light[key] && !(key in base.colors.dark)) {
+                delete colors.dark[key];
+            } else {
+                (dark ? colors.dark : colors.light)[key] = v;
+            }
+        },
+        controls: colourControls,
+    });
+}
+
+function styleRow(key) {
+    const info = STYLE_INFO[key] || ['raw', key, ''];
+    const controls = {
+        font: pickControls(FONTS),
+        case: pickControls(CASES),
+        length: lengthControls(info),
+        border: borderControls,
+        shadow: shadowControls,
+        raw: () => [],
+    }[info[0]];
+    return item(info[1], info[2], {
+        key,
+        advancedOnly: info[0] === 'raw',
+        noColour: true,
+        get: () => style[key] || '',
+        base: () => base.style[key] || '',
+        set: v => {
+            style[key] = v;
+        },
+        controls,
+    });
+}
+
+function render() {
+    $('mode-note').textContent = mode === 'dark' ? '(dark mode)' : '';
+    $('color-rows').replaceChildren(...colourKeys.map(colourRow));
+    $('style-rows').replaceChildren(...styleKeys.map(styleRow));
+    historyButtons();
+    apply();
+}
+
+/* ---- page ---- */
+
+function download(name, text) {
+    const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/css' })), download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function toggle(ids, on) {
+    ids.forEach(id => $(id).classList.toggle('on', id === on));
+}
+
+async function boot() {
+    presets = await (await fetch('/_dev/skins')).json();
+    colourKeys = Object.keys(parse(presets.colors.sky).light);
+    styleKeys = Object.keys(parse(presets.styles.terminal).light);
+    const fill = (sel, names) => sel.append(el('option', { value: '', textContent: 'Current (server)' }), ...names.map(n => el('option', { value: n, textContent: n })));
+    fill($('colors'), Object.keys(presets.colors));
+    fill($('style'), Object.keys(presets.styles));
+    loadColors(presets.current.colors);
+    loadStyle(presets.current.style);
+    $('colors').addEventListener('change', e => {
+        begin();
+        loadColors(e.target.value ? presets.colors[e.target.value] : presets.current.colors);
+        end();
+        render();
+    });
+    $('style').addEventListener('change', e => {
+        begin();
+        loadStyle(e.target.value ? presets.styles[e.target.value] : presets.current.style);
+        end();
+        render();
+    });
+    $('advanced').addEventListener('change', e => document.body.classList.toggle('advanced', e.target.checked));
+    $('undo').addEventListener('click', () => step(undoStack, redoStack));
+    $('redo').addEventListener('click', () => step(redoStack, undoStack));
+    document.addEventListener('keydown', e => {
+        /* Typing in a CSS box keeps the box's own undo. */
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !(e.target.tagName === 'INPUT' && e.target.type === 'text')) {
+            e.preventDefault();
+            e.shiftKey ? step(redoStack, undoStack) : step(undoStack, redoStack);
+        }
+    });
+    for (const m of ['light', 'dark']) {
+        $(m).addEventListener('click', () => {
+            mode = m;
+            toggle(['light', 'dark'], m);
+            render();
+        });
+    }
+    for (const w of ['desktop', 'phone']) {
+        $(w).addEventListener('click', () => {
+            $('preview').classList.toggle('phone', w === 'phone');
+            toggle(['desktop', 'phone'], w);
+        });
+    }
+    for (const [id, src] of [['page-shell', '/'], ['page-login', '/login']]) {
+        $(id).addEventListener('click', () => {
+            $('preview').src = src;
+            toggle(['page-shell', 'page-login'], id);
+        });
+    }
+    $('preview').addEventListener('load', apply);
+    $('save-colors').addEventListener('click', () => download($('colors-name').value, colorsText()));
+    $('save-style').addEventListener('click', () => download($('style-name').value, styleText()));
+    render();
+}
+
+boot();
+</script>
+</body>
+</html>

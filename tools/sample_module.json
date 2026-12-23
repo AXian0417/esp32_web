@@ -1,0 +1,62 @@
+{
+    "modules": {
+        "title": "Sample device",
+        "modules": [
+            { "id": "demo", "title": "Demo", "icon": "settings", "api": "/api/demo", "home": "" },
+            { "id": "info", "title": "Info", "icon": "info", "api": "/api/info", "home": "" }
+        ],
+        "home": "demo",
+        "password": true
+    },
+    "apis": {
+        "/api/demo": {
+            "ui": {
+                "schema": 1,
+                "sections": [
+                    { "type": "status", "title": "Status", "poll": 0, "fields": [
+                        { "key": "state", "label": "State", "summary": true, "options": [["on", "Running"], ["off", "Stopped"]] },
+                        { "key": "address", "label": "Address" },
+                        { "key": "signal", "label": "Signal", "unit": "dBm" },
+                        { "key": "uptime", "label": "Uptime", "unit": "s", "summary": true },
+                        { "key": "linked", "label": "Linked" }
+                    ] },
+                    { "type": "list", "title": "Devices", "key": "devices",
+                      "columns": [["name", "Name"], ["level", "Level"], ["kind", "Type", [["sensor", "Sensor"], ["switch", "Switch"], ["light", "Light"]]], ["paired", "Paired"]],
+                      "refresh": "scan", "select": "name",
+                      "actions": [{ "key": "forget", "label": "Forget", "icon": "x", "arg": "name", "confirm": true }] },
+                    { "type": "form", "title": "Settings", "fields": [
+                        { "key": "name", "label": "Name", "widget": "text", "maxlength": 32 },
+                        { "key": "secret", "label": "Password", "widget": "password", "secret": true, "maxlength": 63 },
+                        { "key": "interval", "label": "Interval", "widget": "number", "min": 1, "max": 3600, "unit": "s" },
+                        { "key": "mode", "label": "Mode", "widget": "select", "options": [["auto", "Automatic"], ["manual", "Manual"], ["off", "Off"]] },
+                        { "key": "enabled", "label": "Enabled", "widget": "switch" },
+                        { "key": "address_static", "label": "Fixed address", "widget": "text", "advanced": true, "maxlength": 15 }
+                    ] },
+                    { "type": "action", "key": "restart", "label": "Restart" },
+                    { "type": "action", "key": "forget_all", "label": "Forget all devices", "confirm": true }
+                ]
+            },
+            "values": {
+                "state": "on", "address": "192.168.1.50", "signal": -48, "uptime": 3725, "linked": true,
+                "devices": [
+                    { "name": "Kitchen", "level": -41, "kind": "sensor", "paired": true },
+                    { "name": "Garage", "level": -67, "kind": "switch", "paired": false },
+                    { "name": "Porch light", "level": -72, "kind": "light", "paired": true }
+                ],
+                "name": "Living room", "interval": 60, "mode": "auto", "enabled": true, "address_static": ""
+            }
+        },
+        "/api/info": {
+            "ui": {
+                "schema": 1,
+                "sections": [
+                    { "type": "status", "title": "Firmware", "poll": 0, "fields": [
+                        { "key": "version", "label": "Version", "summary": true },
+                        { "key": "built", "label": "Built" }
+                    ] }
+                ]
+            },
+            "values": { "version": "1.0.0", "built": "2026-11-16" }
+        }
+    }
+}

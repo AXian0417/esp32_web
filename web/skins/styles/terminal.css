@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: MIT */
+:root {
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-heading: var(--font-mono);
+    --font-label: var(--font-mono);
+    --font-value: var(--font-mono);
+    --label-case: uppercase;
+    --label-spacing: 0.5px;
+    --radius: 2px;
+    --shadow: 0 10px 15px -3px var(--shadow-color);
+    --card-border: 1px solid var(--border);
+    --card-shadow: none;
+    --divider: 1px dashed var(--border);
+    --header-rule: 2px solid var(--primary);
+    --control-height: 42px;
+    --control-border: 1px solid var(--border);
+    --button-padding: 1rem;
+    --button-border: none;
+    --button-shadow: none;
+    --gap: 1rem;
+}
